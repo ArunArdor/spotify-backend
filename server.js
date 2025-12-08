@@ -1,12 +1,18 @@
 const express = require("express");
 const cors = require("cors");
 
+// ✅ node-fetch for CommonJS
+const fetch = (...args) =>
+  import("node-fetch").then(({ default: fetch }) => fetch(...args));
+
 const app = express();
+const PORT = process.env.PORT || 5000;
+
 app.use(cors());
 app.use(express.json());
 
-// In-memory songs list
-let SONGS = [
+// In-memory songs list (starts with some defaults)
+let songs = [
   {
     id: 1,
     title: "Excuses",
@@ -37,33 +43,74 @@ let SONGS = [
   },
 ];
 
+let nextId = songs.length + 1;
+
 // GET all songs
 app.get("/api/songs", (req, res) => {
-  res.json(SONGS);
+  res.json(songs);
 });
 
-// POST a new song
+// POST add new song
 app.post("/api/songs", (req, res) => {
   const { title, artist, duration, src } = req.body;
 
   if (!title || !artist || !duration || !src) {
-    return res.status(400).json({ error: "Missing fields" });
+    return res.status(400).json({ message: "Missing required fields" });
   }
 
   const newSong = {
-    id: SONGS.length ? SONGS[SONGS.length - 1].id + 1 : 1,
+    id: nextId++,
     title,
     artist,
     duration,
     src,
   };
 
-  SONGS.push(newSong);
-  console.log("Song added:", newSong);
+  songs.push(newSong);
   res.status(201).json(newSong);
 });
 
-const PORT = process.env.PORT || 5000;
+// DELETE remove a song by id
+app.delete("/api/songs/:id", (req, res) => {
+  const id = Number(req.params.id);
+  const index = songs.findIndex((song) => song.id === id);
+
+  if (index === -1) {
+    return res.status(404).json({ message: "Song not found" });
+  }
+
+  const removed = songs[index];
+  songs.splice(index, 1);
+
+  res.json({ message: "Song deleted", song: removed });
+});
+
+// 🔎 PROXY for iTunes search
+app.get("/api/search", async (req, res) => {
+  try {
+    const term = req.query.term;
+    if (!term) {
+      return res.status(400).json({ message: "Missing term" });
+    }
+
+    const response = await fetch(
+      `https://itunes.apple.com/search?term=${encodeURIComponent(
+        term
+      )}&media=music&limit=25`
+    );
+
+    const data = await response.json();
+    res.json(data);
+  } catch (err) {
+    console.error("iTunes Proxy Error:", err);
+    res.status(500).json({ message: "Proxy search failed" });
+  }
+});
+
+app.get("/", (req, res) => {
+  res.send("Spotify backend is running (with /api/search)");
+});
+
 app.listen(PORT, () => {
-  console.log(`Backend server running on http://localhost:${PORT}`);
+  console.log(`Backend server running on port ${PORT}`);
 });
